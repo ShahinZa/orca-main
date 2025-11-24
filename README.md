@@ -17,7 +17,7 @@ python3 orca_cifar.py \
     --exp_root ./results
 ```
 
-**Baseline Result:** 89.24% overall accuracy (already completed and stored)
+**Baseline Result:** 89.24% overall accuracy (stored in `./results/baseline_cifar10/`)
 
 ### Enhanced Training (Recommended)
 ```bash
@@ -111,6 +111,22 @@ orca-main/
 --tau-alpha A                      # Threshold adjustment range (default: 0.1)
 --tau-T N                          # Threshold decay constant (default: 50)
 ```
+
+## Baseline Reference
+
+The baseline results from our machine are included for scientific reproducibility:
+
+```bash
+# View full baseline results
+python3 temp/view_baseline.py
+```
+
+**Baseline Performance:**
+- Epoch 179: 88.76% (before enhancement activation point)
+- Epoch 180-199: 88.94-89.28% (where enhancements would be active)
+- Final (Epoch 199): **89.24%**
+
+All scientists can compare their enhanced results against this exact baseline.
 
 ## Monitoring Training
 

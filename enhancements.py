@@ -230,12 +230,13 @@ class SafeClassBalancedSampler(torch.utils.data.Sampler):
 
         # Phase 1: Sample equally from each class (stratified)
         for label, class_idx in self.class_indices.items():
-            # Shuffle class indices
-            np.random.shuffle(class_idx)
+            # Shuffle class indices (create a copy to avoid in-place modification)
+            shuffled_idx = class_idx.copy()
+            np.random.shuffle(shuffled_idx)
 
             # Take up to samples_per_class from this class
-            n_to_take = min(len(class_idx), self.samples_per_class)
-            selected = class_idx[:n_to_take]
+            n_to_take = min(len(shuffled_idx), self.samples_per_class)
+            selected = shuffled_idx[:n_to_take]
 
             indices.extend(selected.tolist())
             used_indices.update(selected.tolist())

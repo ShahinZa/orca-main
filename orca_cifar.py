@@ -91,10 +91,10 @@ def train(args, model, device, train_label_loader, train_unlabel_loader, optimiz
             unlabel_weights = enhancement_manager.confidence_weighting.compute_weights(unlabel_conf, device)
             # Combine: labeled get weight=1.0, unlabeled get confidence-based weight
             sample_weights = torch.cat([torch.ones(labeled_len, device=device), unlabel_weights])
-            # Apply weights to BCE loss
-            weighted_pos_sim = pos_sim * sample_weights
-            weighted_ones = ones * sample_weights
-            bce_loss = bce(weighted_pos_sim, weighted_ones)
+            # Apply weights to BCE loss (weight the loss, not the inputs!)
+            bce_loss_per_sample = F.binary_cross_entropy(pos_sim, ones, reduction='none')
+            weighted_loss = bce_loss_per_sample * sample_weights
+            bce_loss = weighted_loss.mean()
         else:
             # Before enhancement activation: EXACTLY like baseline (no weighting)
             bce_loss = bce(pos_sim, ones)
@@ -329,17 +329,25 @@ def main():
             # Update unlabel_loader if class balancing was activated
             if 'class_balancing' in activated:
                 balanced_sampler = activated['class_balancing']
+                # Create a BatchSampler to properly batch the custom sampler
+                batch_sampler = torch.utils.data.BatchSampler(
+                    balanced_sampler,
+                    batch_size=args.batch_size - labeled_batch_size,
+                    drop_last=True
+                )
                 train_unlabel_loader = torch.utils.data.DataLoader(
                     train_unlabel_set,
-                    batch_size=args.batch_size - labeled_batch_size,
-                    sampler=balanced_sampler,
-                    num_workers=2,
-                    drop_last=True
+                    batch_sampler=batch_sampler,
+                    num_workers=2
                 )
 
         train(args, model, device, train_label_loader, train_unlabel_loader, optimizer, mean_uncert, epoch, tf_writer,
               enhancement_manager, temp_scaler, energy_detector)
         scheduler.step()
+
+    # Final test after last epoch completes
+    final_epoch = args.epochs
+    test(args, model, args.labeled_num, device, test_loader, final_epoch, tf_writer, temp_scaler, energy_detector)
 
 
 if __name__ == '__main__':

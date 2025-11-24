@@ -50,6 +50,7 @@ venv.bak/
 # Results and logs (researchers may want to exclude)
 # results/
 *.log
+temp/
 
 # TensorBoard
 events.out.tfevents.*
