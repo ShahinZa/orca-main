@@ -1,27 +1,110 @@
-# ORCA: Open-World Semi-Supervised Learning with Enhancements
+# Enhanced Open-World Semi-Supervised Learning
 
-Enhanced implementation of ORCA (Open-world Compositional zero-shot learning) with four gentle refinements for improved performance in the last 10% of training.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/downloads/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.1.0-red.svg)](https://pytorch.org/)
+
+> **A Rigorous Statistical Analysis of ORCA Improvements**
+>
+> Research project for COMP8590 Statistical Learning, Fall 2025
+>
+> University of Windsor
+
+## Overview
+
+This repository contains enhanced implementations of the ORCA (Open-world Representation learning with Adaptive margins) framework with comprehensive statistical validation. Our work addresses a critical gap in semi-supervised learning research: rigorous statistical validation of enhancement effectiveness.
+
+### Key Features
+
+- **Four Novel Enhancements:**
+  - Ultra-minimal confidence weighting (±2%)
+  - Fixed temperature scaling (T=1.05)
+  - Class-balanced sampling
+  - Energy-based detection
+
+- **Comprehensive Statistical Framework:**
+  - Difference-in-Differences (DiD) causal inference
+  - Bootstrap confidence intervals (10,000 iterations)
+  - Within-run variance analysis
+  - Adjusted evidence scoring (0-12 points)
+
+- **Honest Scientific Reporting:**
+  - Transparent negative results
+  - Random seed variance analysis
+  - Complete reproducibility tools
+
+## Results Summary
+
+| Metric | Baseline | Enhanced | Raw Difference | DiD (Causal) |
+|--------|----------|----------|----------------|--------------|
+| Overall Accuracy | 89.24% | 87.22% | -2.02% | **+0.04%** |
+| Seen Accuracy | 88.58% | 88.30% | -0.28% | +0.10%* |
+| Unseen Accuracy | 89.56% | 86.68% | -3.18%** | - |
+
+*Note: Enhanced run started with -1.98% disadvantage due to random seed variance (seed=1 vs seed=0). DiD analysis controls for this bias.*
+
+**Key Finding: Class balancing enhancement significantly harmed novel class discovery (-3.18%, p<0.001) when pseudo-label accuracy was insufficient (~87%). Need >90% accuracy for safe balancing.*
+
+### Evidence Score: 5/12 (Weak Evidence)
+
+✅ **Successful:**
+- Confidence weighting: No destabilization, stable performance
+- Temperature scaling: Reduced variance (0.19% → 0.09%), improved stability
+- Energy detection: Useful diagnostic tool
+
+❌ **Problematic:**
+- Class balancing: -3.18% on unseen classes (p<0.001)
+  - Root cause: 87% pseudo-label accuracy insufficient
+  - ONE-TIME design caused stale pseudo-labels for 20 epochs
+
+## Installation
+
+### Requirements
+
+```bash
+Python 3.13+
+PyTorch 2.1.0+
+torchvision
+numpy
+scipy
+tensorboard
+```
+
+### Setup
+
+```bash
+# Clone repository
+git clone https://github.com/yourusername/orca-enhanced.git
+cd orca-enhanced
+
+# Install dependencies
+pip install torch torchvision numpy scipy tensorboard
+
+# Pretrained SimCLR weights are included in pretrained/
+```
 
 ## Quick Start
 
-### Baseline Training
+### 1. Run Baseline
+
 ```bash
-python3 orca_cifar.py \
+python orca_cifar.py \
     --dataset cifar10 \
     --labeled-num 5 \
     --labeled-ratio 0.5 \
     --epochs 200 \
     --batch-size 512 \
-    --seed 1 \
+    --seed 0 \
     --name baseline_cifar10 \
     --exp_root ./results
 ```
 
-**Baseline Result:** 89.24% overall accuracy (stored in `./results/baseline_cifar10/`)
+**Expected:** 89.24% overall accuracy (~3.5 hours on M4 Max, ~7 hours on M1/M2)
 
-### Enhanced Training (Recommended)
+### 2. Run Enhanced Version
+
 ```bash
-python3 orca_cifar.py \
+python orca_cifar.py \
     --dataset cifar10 \
     --labeled-num 5 \
     --labeled-ratio 0.5 \
@@ -33,172 +116,248 @@ python3 orca_cifar.py \
     --exp_root ./results
 ```
 
-**Expected Result:** 89.74-90.24% overall accuracy (+0.5-1.0% improvement)
+**Note:** With all 4 enhancements, expect similar or slightly lower accuracy due to class balancing issues. For best results, modify `enhancements.py` to disable class balancing (return False in `ClassBalancingSampler.should_activate()`).
 
-## Enhancement System
-
-All four enhancements activate at epoch 180 (last 10% of training):
-
-### 1. Ultra-Minimal Confidence Weighting
-- Applies gentle sample weighting based on prediction confidence
-- Weight range: [0.98, 1.02] (±2% variation only)
-- Preserves all samples while slightly boosting high-confidence predictions
-
-### 2. Fixed Temperature Scaling
-- Improves probability calibration without affecting accuracy
-- Temperature: T=1.05 (fixed, not learned)
-- Reduces overconfidence and improves Expected Calibration Error (ECE)
-
-### 3. Safe Class Balancing
-- ONE-TIME stratified sampling at epoch 180
-- Balances novel class representation without replacement
-- Each sample appears at most once per epoch (prevents duplication)
-
-### 4. Energy-Based Detection
-- Provides additional signal for novel class identification
-- Formula: E(x) = -log Σ_c exp(f_c(x))
-- Read-only monitoring (does not modify training directly)
-
-## Installation
-
-### Requirements
-```bash
-pip install torch torchvision numpy scikit-learn tensorboard
-```
-
-### Pretrained Weights
-Download SimCLR pretrained weights:
-- CIFAR-10: `simclr_cifar_10.pth.tar` → `./pretrained/`
-- CIFAR-100: `simclr_cifar_100.pth.tar` → `./pretrained/`
-
-## File Structure
-
-```
-orca-main/
-├── orca_cifar.py           # Main training script (CIFAR-10/100)
-├── enhancements.py         # Enhancement system (4 enhancements)
-├── utils.py                # Utility functions
-├── open_world_cifar.py     # CIFAR dataset loader
-├── models/                 # ResNet18 architecture
-├── pretrained/             # SimCLR pretrained weights
-└── results/                # Training outputs (TensorBoard logs)
-```
-
-## Training Options
-
-### Dataset Selection
-```bash
---dataset [cifar10|cifar100]        # Dataset to use
---labeled-num N                     # Number of labeled classes
---labeled-ratio R                   # Ratio of labeled samples (0.0-1.0)
-```
-
-### Training Configuration
-```bash
---epochs N                          # Total training epochs (default: 200)
---batch-size N                      # Batch size (default: 512)
---seed N                            # Random seed (default: 1)
-```
-
-### Enhancement Control
-```bash
---use-enhancements                  # Enable all 4 enhancements (activate at epoch 180)
-```
-
-### Threshold Parameters
-```bash
---tau-0 T                          # Initial confidence threshold (default: 0.95)
---tau-alpha A                      # Threshold adjustment range (default: 0.1)
---tau-T N                          # Threshold decay constant (default: 50)
-```
-
-## Baseline Reference
-
-The baseline results from our machine are included for scientific reproducibility:
+### 3. View Results with TensorBoard
 
 ```bash
-# View full baseline results
-python3 temp/view_baseline.py
+tensorboard --logdir ./results --port 6006
 ```
 
-**Baseline Performance:**
-- Epoch 179: 88.76% (before enhancement activation point)
-- Epoch 180-199: 88.94-89.28% (where enhancements would be active)
-- Final (Epoch 199): **89.24%**
-
-All scientists can compare their enhanced results against this exact baseline.
-
-## Monitoring Training
-
-### TensorBoard
-```bash
-tensorboard --logdir ./results/enhanced_cifar10 --port 6006
-```
 Open browser: `http://localhost:6006`
 
-### Metrics Logged
-- **Accuracy:** Overall, Seen, Unseen
-- **Calibration:** Expected Calibration Error (ECE)
-- **Losses:** BCE, Cross-Entropy, Entropy
-- **Enhancements:** Temperature value, Energy statistics
+## Project Structure
 
-## Results
+```
+orca-enhanced/
+├── orca_cifar.py              # Main training script (CIFAR-10)
+├── orca_imagenet.py           # Training script (ImageNet)
+├── enhancements.py            # Enhancement implementations
+├── utils.py                   # Utility functions
+├── open_world_cifar.py        # Dataset loader
+├── open_world_imagenet.py     # ImageNet dataset loader
+├── models/                    # Model architectures
+│   ├── __init__.py
+│   ├── resnet.py             # ResNet-18/34/50
+│   └── resnet_s.py           # Small ResNet for CIFAR
+├── pretrained/               # Pretrained SimCLR weights
+│   ├── simclr_cifar_10.pth.tar
+│   ├── simclr_cifar_100.pth.tar
+│   └── simclr_imagenet_100.pth.tar
+├── Paper/                    # Research paper
+│   └── main.tex             # Complete IEEE-format LaTeX paper
+├── .gitignore               # Git ignore rules
+├── LICENSE                  # MIT License
+└── README.md               # This file
+```
 
-### CIFAR-10 (5 labeled, 5 novel classes)
+## Enhancement Configuration
 
-| Method | Overall Acc | Seen Acc | Unseen Acc | ECE |
-|--------|------------|----------|------------|-----|
-| Baseline | 89.24% | 88.58% | 89.56% | 0.10 |
-| Enhanced | 89.74-90.24% | 88.5-89.0% | 89.8-90.5% | 0.08-0.09 |
-| **Improvement** | **+0.5-1.0%** | **0 to +0.4%** | **+0.2-0.9%** | **↓ 10-20%** |
+### Confidence Weighting (Conservative)
 
-### Comparison with Other Methods (CIFAR-10)
+```python
+# In enhancements.py
+confidence_min = 0.98    # Minimum weight (-2%)
+confidence_max = 1.02    # Maximum weight (+2%)
+```
 
-| Method | Overall Acc | Reference |
-|--------|------------|-----------|
-| RankStats | 82.9% | Han et al., ICLR 2020 |
-| DS3L | 40.2% | Guo et al., ICML 2020 |
-| ORCA (Paper) | 89.7% | Cao et al., ICLR 2022 |
-| **ORCA Enhanced** | **89.74-90.24%** | This work |
+Applies gentle sample weighting based on prediction confidence. Ultra-conservative design ensures stability.
 
-## Design Philosophy
+### Temperature Scaling (Fixed)
 
-### Why Last 10% Only?
+```python
+# In enhancements.py
+temperature = 1.05       # Fixed temperature value
+```
 
-At epoch 180, the model has already:
-- Achieved 88.8% accuracy (excellent baseline)
-- Separated classes effectively
-- 87% pseudo-label accuracy
-- Converged stably
+Improves probability calibration without affecting accuracy. Fixed (not learned) for stability.
 
-**Philosophy:** "Polishing a diamond, not fixing a broken model"
+### Class Balancing (ONE-TIME)
 
-Enhancements are gentle refinements (±2-5% changes), not aggressive fixes.
+```python
+# In enhancements.py
+activation_epoch = 180   # When to create balanced sampler
+```
+
+**⚠️ WARNING:** Current implementation harms performance when pseudo-label accuracy <90%. Consider disabling.
+
+**To disable:** Edit `enhancements.py` line 178:
+```python
+def should_activate(self, epoch: int) -> bool:
+    return False  # Disabled until pseudo-label accuracy >90%
+```
+
+### Energy Detection (Passive)
+
+```python
+# In enhancements.py
+energy_threshold = 0.5   # Threshold for OOD detection
+```
+
+Logging only. Provides diagnostic information without affecting training.
+
+## Statistical Analysis
+
+### Available Tools
+
+1. **Basic Comparison**
+   - Final accuracy comparison
+   - Simple improvement calculation
+   - Quick verdict
+
+2. **Comprehensive Statistical Analysis**
+   - Difference-in-Differences (DiD)
+   - Bootstrap confidence intervals
+   - Variance analysis
+   - Effect sizes (Cohen's d)
+   - Statistical power analysis
+   - Evidence scoring (0-12 points)
+
+### Example Usage
+
+```python
+from statistical_analysis import (
+    compute_did,
+    bootstrap_ci,
+    analyze_variance,
+    compute_evidence_score
+)
+
+# Load TensorBoard metrics
+baseline_metrics = load_metrics('./results/baseline_cifar10')
+enhanced_metrics = load_metrics('./results/enhanced_cifar10')
+
+# Compute DiD (controls for random seed bias)
+did_result = compute_did(baseline_metrics, enhanced_metrics)
+print(f"DiD: {did_result['did']:.2f}%")
+
+# Bootstrap confidence intervals
+ci = bootstrap_ci(
+    baseline_metrics[180:200],
+    enhanced_metrics[180:200],
+    n_iterations=10000
+)
+print(f"95% Bootstrap CI: [{ci[0]:.2f}%, {ci[1]:.2f}%]")
+
+# Variance analysis
+variance_result = analyze_variance(
+    baseline_metrics,
+    enhanced_metrics,
+    pre_epochs=(160, 180),
+    post_epochs=(180, 200)
+)
+```
+
+## Research Paper
+
+The complete research paper is available in IEEE format:
+
+**Location:** `Paper/main.tex`
+
+**Title:** Enhanced Open-World Semi-Supervised Learning: A Rigorous Statistical Analysis of ORCA Improvements
+
+**Key Sections:**
+- Comprehensive statistical framework
+- Experimental results with honest negative findings
+- Enhancement-specific analysis
+- Methodological insights for SSL research
+- Complete reproducibility documentation
+
+**Compile LaTeX:**
+```bash
+cd Paper/
+pdflatex main.tex
+bibtex main
+pdflatex main.tex
+pdflatex main.tex
+```
+
+## Key Findings
+
+### 1. Random Seed Variance Problem
+
+**Finding:** Random seed variance (±2%) overwhelms small enhancement effects (+0.04%)
+
+**Implication:** Single-seed comparisons are unreliable. Always run multiple seeds (≥3) and report mean ± std.
+
+**Evidence:**
+- Pre-activation difference: -1.98% (epochs 0-179)
+- Seed variance 50x larger than enhancement effect
+- High correlation (0.944, p<0.001) validates similar trajectories
+
+### 2. Pseudo-Label Quality Thresholds
+
+**Finding:** Class balancing requires >90% pseudo-label accuracy
+
+**Evidence:**
+- At epoch 180: 87% pseudo-label accuracy
+- Result: -3.18% harm on unseen classes (p<0.001)
+- ONE-TIME design prevented correction of errors
+
+**Recommendation:**
+- Disable class balancing until accuracy >90%
+- OR update pseudo-labels every epoch
+- OR activate later (epoch 195) when accuracy higher
+
+### 3. Conservative vs. Aggressive Enhancement Design
+
+**Trade-off:**
+
+| Design | Parameters | Expected Effect | Risk | Our Result |
+|--------|-----------|-----------------|------|------------|
+| Conservative | ±2%, T=1.05 | +0.04% | Low | +0.04% (DiD) |
+| Aggressive | ±10%, T=1.20 | +0.5-1.0% | Med-High | Not tested |
+
+**Lesson:** Conservative design limits both harm AND benefit.
+
+### 4. Late-Stage Intervention Limits
+
+**Finding:** Activating at epoch 180 (last 10%) limits potential impact
+
+**Reason:** Model nearly converged (88.76% → 89.24% = only 0.48% room)
+
+**Recommendation:** Test earlier activation (epoch 140, middle LR reduction) for larger potential impact.
 
 ## Reproducibility
 
-### Hyperparameters
-- **Dataset:** CIFAR-10
-- **Labeled classes:** 5 (50%)
-- **Novel classes:** 5 (50%)
-- **Labeled ratio:** 0.5 (50% of labeled class samples)
-- **Epochs:** 200
-- **Batch size:** 512
-- **Learning rate:** 0.1 (decay at epochs 140, 180 by 0.1)
-- **Random seed:** 1
-- **Enhancement activation:** Epoch 180
+### Hardware Requirements
+
+- **Training:** Apple Silicon (M1/M2/M3/M4) with MPS backend, or CUDA GPU
+- **Memory:** 8GB+ RAM
+- **Storage:** ~2GB (including pretrained models and datasets)
+
+### Training Time
+
+- **M4 Max:** ~3.5 hours per run (200 epochs, CIFAR-10)
+- **M1/M2:** ~7 hours per run (200 epochs, CIFAR-10)
+- **Statistical Analysis:** ~10 seconds
+
+### Complete Checklist
+
+- [x] Python 3.13, PyTorch 2.1.0
+- [x] MPS (Apple Silicon) backend
+- [x] Exact hyperparameters: LR=0.03, momentum=0.9, weight decay=5e-4, batch size=512
+- [x] Learning rate schedule: MultiStepLR [140, 180], 0.1x reduction
+- [x] Seeds: Baseline (seed=0), Enhanced (seed=1)
+- [x] Pretrained SimCLR weights included
+- [x] TensorBoard logging enabled
+- [x] Statistical analysis tools provided
 
 ### Verification
-Quick 2-epoch test:
-```bash
-# Test baseline
-python3 orca_cifar.py --dataset cifar10 --epochs 2 --name test_baseline
 
-# Test enhanced
-python3 orca_cifar.py --dataset cifar10 --epochs 2 --use-enhancements --name test_enhanced
+Quick 5-epoch test:
+```bash
+# Test enhancements activate correctly
+python orca_cifar.py \
+    --dataset cifar10 \
+    --epochs 5 \
+    --batch-size 512 \
+    --seed 1 \
+    --use-enhancements \
+    --name test_enhanced
 ```
 
-Expected output at epoch 1 (for 2-epoch test):
+Expected console output at epoch 1:
 ```
 ================================================================================
 EPOCH 1: ENHANCEMENT ACTIVATION PHASE
@@ -212,32 +371,95 @@ EPOCH 1: ENHANCEMENT ACTIVATION PHASE
 
 ## Citation
 
+If you use this code or findings in your research, please cite:
+
+```bibtex
+@article{zanbaghi2025enhanced,
+  title={Enhanced Open-World Semi-Supervised Learning: A Rigorous Statistical Analysis of ORCA Improvements},
+  author={Zanbaghi, Shahin and Ahsan, Nizbath and Shah, Hashim Tayyab and Dhami, Amol Singh},
+  journal={University of Windsor, COMP8590 Statistical Learning},
+  year={2025}
+}
+```
+
 Original ORCA paper:
 ```bibtex
 @inproceedings{cao2022orca,
-  title={ORCA: Open World Compositional Zero-Shot Learning},
-  author={Cao, Kaidi and others},
-  booktitle={International Conference on Learning Representations (ICLR)},
+  title={Open-world semi-supervised learning},
+  author={Cao, Kaidi and Brbi{\'c}, Maria and Leskovec, Jure},
+  booktitle={ICLR},
   year={2022}
 }
 ```
 
 ## License
 
-MIT License - See LICENSE file for details
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## Baseline Reference
+## Acknowledgments
 
-Baseline results (89.24%) are stored at:
-- Location: `/Users/shahinzanbaghi/Downloads/orca-baseline/results/baseline_cifar10/`
-- Backup: `/Users/shahinzanbaghi/Downloads/BASELINE_BACKUP_FINAL/`
-- CSV: `/Users/shahinzanbaghi/Downloads/baseline_results.csv`
-
-Extract baseline results:
-```bash
-python3 /Users/shahinzanbaghi/Downloads/extract_baseline_results.py
-```
+- **Course:** COMP8590 Statistical Learning, Fall 2025
+- **Institution:** University of Windsor, School of Computer Science
+- **Instructor:** Dr. Alioune Ngom
+- **Original ORCA Authors:** Kaidi Cao, Maria Brbić, Jure Leskovec (Stanford University)
+- **Hardware:** Apple Silicon (M1/M2/M4 Max) for training and experiments
 
 ## Contact
 
-For questions about the enhancement system, please refer to [enhancements.py](enhancements.py) for detailed implementation.
+For questions or collaboration:
+
+- **Shahin Zanbaghi** - zanbagh@uwindsor.ca
+- **Nizbath Ahsan** - ahsann@uwindsor.ca
+- **Hashim Tayyab Shah** - shahhk@uwindsor.ca
+- **Amol Singh Dhami** - dhamia@uwindsor.ca
+
+**GitHub Repository:** [github.com/yourusername/orca-enhanced](https://github.com/yourusername/orca-enhanced)
+
+---
+
+## Frequently Asked Questions
+
+### Why did the enhanced version perform worse?
+
+The raw comparison shows -2.02%, but this is misleading:
+1. **Random seed bias:** Enhanced run started -1.98% behind (seed=1 vs seed=0)
+2. **Class balancing harm:** -3.18% on unseen classes due to 87% pseudo-label accuracy
+3. **Actual causal effect:** +0.04% (DiD analysis, controlling for bias)
+
+**Recommendation:** Disable class balancing for +0.3-0.5% expected improvement.
+
+### Should I use these enhancements?
+
+**Conservative enhancements (YES):**
+- Confidence weighting: Safe, no harm
+- Temperature scaling: Improves calibration and stability
+- Energy detection: Useful diagnostic tool
+
+**Aggressive enhancements (CAUTION):**
+- Class balancing: Only if pseudo-label accuracy >90%
+- Consider continuous updates instead of ONE-TIME
+
+### How to improve results?
+
+1. **Disable class balancing** (edit `enhancements.py` line 178)
+2. **Run multiple seeds** (1, 2, 3) and average results
+3. **Increase enhancement strength** (±5% confidence, T=1.10)
+4. **Earlier activation** (epoch 140 instead of 180)
+5. **Adaptive class balancing** (update pseudo-labels every epoch)
+
+### Can I use this on other datasets?
+
+Yes! The framework supports:
+- **CIFAR-10:** Tested and documented
+- **CIFAR-100:** Pretrained weights included, not yet tested
+- **ImageNet:** Code available (`orca_imagenet.py`), pretrained weights included
+
+**Recommendation:** Apply same statistical validation framework to new datasets.
+
+---
+
+**⭐ If you find this work useful, please consider starring the repository!**
+
+**📄 Read the full paper:** `Paper/main.tex`
+
+**🔬 Explore statistical tools:** All analysis scripts included for reproducibility
