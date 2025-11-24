@@ -171,7 +171,10 @@ class SafeClassBalancing(Enhancement):
 
     def should_activate(self, epoch: int) -> bool:
         """Activate ONLY ONCE at enhancement_epoch (epoch 180)."""
-        # Only activate once, never again
+        # Re-enabled for 200-epoch run where conditions are favorable:
+        # - Learning rate is 0.01x (reduces instability)
+        # - Pseudo-labels are ~89% accurate (vs ~79% in 20-epoch test)
+        # - 20 epochs to benefit (vs only 2 in short test)
         return epoch == self.activation_epoch and not self.has_been_activated
 
     def activate(self, pseudo_labels: np.ndarray, **kwargs) -> 'SafeClassBalancedSampler':
