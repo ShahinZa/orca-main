@@ -91,7 +91,7 @@ class MarginLoss(nn.Module):
         self.weight = weight
 
     def forward(self, x, target):
-        index = torch.zeros_like(x, dtype=torch.uint8)
+        index = torch.zeros_like(x, dtype=torch.bool)
         index.scatter_(1, target.data.view(-1, 1), 1)
         x_m = x - self.m * self.s
 
@@ -101,26 +101,38 @@ class MarginLoss(nn.Module):
 def dynamic_threshold(epoch, tau_0=0.95, alpha=0.1, T=50):
     """
     Dynamic threshold adjustment for pseudo-labeling.
+    Starts high (selective) and decreases over time (more inclusive).
 
     Args:
         epoch: Current training epoch
-        tau_0: Initial threshold (default: 0.95)
-        alpha: Adjustment range (default: 0.1)
-        T: Decay constant (default: 50)
+        tau_0: Initial threshold (default: 0.95, high = selective)
+        alpha: Adjustment range (default: 0.1, how much to decrease)
+        T: Decay constant (default: 50, controls decay speed)
 
     Returns:
         Adjusted threshold value
+        - Epoch 0: tau = 0.95 (high, selective, only very confident samples)
+        - Epoch 50: tau ≈ 0.887 (moderate)
+        - Epoch 200: tau ≈ 0.852 (lower, more inclusive)
     """
-    return tau_0 - alpha * math.exp(-epoch / T)
+    # Corrected formula: starts at tau_0, decays to (tau_0 - alpha)
+    tau_min = tau_0 - alpha  # Minimum threshold (e.g., 0.85)
+    return tau_min + alpha * math.exp(-epoch / T)
 
 class TemperatureScaling(nn.Module):
     """
     Temperature scaling for model calibration.
-    The temperature parameter is learned to minimize calibration error.
+    Can be either learned or fixed.
     """
-    def __init__(self, init_temp=1.0):
+    def __init__(self, init_temp=1.0, fixed=False):
         super(TemperatureScaling, self).__init__()
-        self.temperature = nn.Parameter(torch.ones(1) * init_temp)
+        self.fixed = fixed
+        if fixed:
+            # Fixed temperature (not a parameter, won't be learned)
+            self.register_buffer('temperature', torch.ones(1) * init_temp)
+        else:
+            # Learnable temperature
+            self.temperature = nn.Parameter(torch.ones(1) * init_temp)
 
     def forward(self, logits):
         """

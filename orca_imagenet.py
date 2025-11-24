@@ -181,8 +181,19 @@ parser.add_argument('--tau-T', default=50, type=int,
 if __name__ == "__main__":
 
     args = parser.parse_args()
+
+    # Check for GPU: CUDA (NVIDIA) or MPS (Apple Silicon)
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        print("Using CUDA GPU")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+        print("Using Apple Silicon GPU (MPS)")
+    else:
+        device = torch.device("cpu")
+        print("Using CPU")
+
     args.cuda = torch.cuda.is_available()
-    device = torch.device("cuda" if args.cuda else "cpu")
     args.savedir = os.path.join(args.exp_root, args.name)
     if not os.path.exists(args.savedir):
         os.makedirs(args.savedir)

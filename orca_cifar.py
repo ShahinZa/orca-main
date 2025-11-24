@@ -7,7 +7,8 @@ import torch.optim as optim
 import models
 import open_world_cifar as datasets
 from utils import cluster_acc, AverageMeter, entropy, MarginLoss, accuracy, TransformTwice, \
-    dynamic_threshold, TemperatureScaling, ClassBalancedSampler, expected_calibration_error
+    dynamic_threshold, expected_calibration_error
+from enhancements import EnhancementManager
 from sklearn import metrics
 import numpy as np
 import os
@@ -15,7 +16,8 @@ from torch.utils.tensorboard import SummaryWriter
 from itertools import cycle
 
 
-def train(args, model, device, train_label_loader, train_unlabel_loader, optimizer, m, epoch, tf_writer, temp_scaler=None):
+def train(args, model, device, train_label_loader, train_unlabel_loader, optimizer, m, epoch, tf_writer,
+          enhancement_manager=None, temp_scaler=None, energy_detector=None):
     model.train()
     if temp_scaler is not None:
         temp_scaler.train()
@@ -69,26 +71,33 @@ def train(args, model, device, train_label_loader, train_unlabel_loader, optimiz
                 selec_idx = np.random.choice(idxs, 1)
                 while selec_idx == i:
                     selec_idx = np.random.choice(idxs, 1)
-                pos_pairs.append(int(selec_idx))
+                pos_pairs.append(int(selec_idx[0]))
 
-        # unlabel part - with confidence-based filtering
+        # unlabel part
         unlabel_cosine_dist = cosine_dist[labeled_len:, :]
-        unlabel_prob = prob[labeled_len:]
-        unlabel_conf, _ = torch.max(unlabel_prob, dim=1)
-
-        # Filter unlabeled samples based on dynamic threshold
-        high_conf_mask = unlabel_conf >= tau
-        high_conf_indices = torch.where(high_conf_mask)[0]
-
-        # Use all samples for similarity but only high-confidence ones for pseudo-labels
         vals, pos_idx = torch.topk(unlabel_cosine_dist, 2, dim=1)
         pos_idx = pos_idx[:, 1].cpu().numpy().flatten().tolist()
         pos_pairs.extend(pos_idx)
-        
+
         pos_prob = prob2[pos_pairs, :]
         pos_sim = torch.bmm(prob.view(args.batch_size, 1, -1), pos_prob.view(args.batch_size, -1, 1)).squeeze()
         ones = torch.ones_like(pos_sim)
-        bce_loss = bce(pos_sim, ones)
+
+        # Apply confidence weighting if enhancement manager is active
+        if enhancement_manager and enhancement_manager.confidence_weighting.is_active:
+            # Get confidence scores for unlabeled samples
+            unlabel_conf, _ = prob[labeled_len:].max(1)
+            # Compute ultra-minimal weights (0.98-1.02)
+            unlabel_weights = enhancement_manager.confidence_weighting.compute_weights(unlabel_conf, device)
+            # Combine: labeled get weight=1.0, unlabeled get confidence-based weight
+            sample_weights = torch.cat([torch.ones(labeled_len, device=device), unlabel_weights])
+            # Apply weights to BCE loss
+            weighted_pos_sim = pos_sim * sample_weights
+            weighted_ones = ones * sample_weights
+            bce_loss = bce(weighted_pos_sim, weighted_ones)
+        else:
+            # Before enhancement activation: EXACTLY like baseline (no weighting)
+            bce_loss = bce(pos_sim, ones)
         ce_loss = ce(output[:labeled_len], target)
         entropy_loss = entropy(torch.mean(prob, 0))
         
@@ -97,25 +106,35 @@ def train(args, model, device, train_label_loader, train_unlabel_loader, optimiz
         bce_losses.update(bce_loss.item(), args.batch_size)
         ce_losses.update(ce_loss.item(), args.batch_size)
         entropy_losses.update(entropy_loss.item(), args.batch_size)
+
+        # Update model parameters
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
 
+    # Log training metrics
     tf_writer.add_scalar('loss/bce', bce_losses.avg, epoch)
     tf_writer.add_scalar('loss/ce', ce_losses.avg, epoch)
     tf_writer.add_scalar('loss/entropy', entropy_losses.avg, epoch)
     tf_writer.add_scalar('threshold/tau', tau, epoch)
+
+    # Log enhancement metrics if active
     if temp_scaler is not None:
-        tf_writer.add_scalar('temperature/value', temp_scaler.get_temperature(), epoch)
+        tf_writer.add_scalar('temperature/value', temp_scaler.temperature.item(), epoch)
+    if energy_detector and energy_detector.is_active:
+        tf_writer.add_scalar('energy/mean', energy_detector.energy_stats['mean'], epoch)
+        tf_writer.add_scalar('energy/min', energy_detector.energy_stats['min'], epoch)
+        tf_writer.add_scalar('energy/max', energy_detector.energy_stats['max'], epoch)
 
 
-def test(args, model, labeled_num, device, test_loader, epoch, tf_writer, temp_scaler=None):
+def test(args, model, labeled_num, device, test_loader, epoch, tf_writer, temp_scaler=None, energy_detector=None):
     model.eval()
     if temp_scaler is not None:
         temp_scaler.eval()
     preds = np.array([])
     targets = np.array([])
     confs = np.array([])
+    energies = np.array([])
     with torch.no_grad():
         for batch_idx, (x, label) in enumerate(test_loader):
             x, label = x.to(device), label.to(device)
@@ -128,6 +147,11 @@ def test(args, model, labeled_num, device, test_loader, epoch, tf_writer, temp_s
             targets = np.append(targets, label.cpu().numpy())
             preds = np.append(preds, pred.cpu().numpy())
             confs = np.append(confs, conf.cpu().numpy())
+
+            # Compute energy scores if detector is active
+            if energy_detector and energy_detector.is_active:
+                energy = energy_detector.compute_energy(output)
+                energies = np.append(energies, energy.cpu().numpy())
     targets = targets.astype(int)
     preds = preds.astype(int)
 
@@ -150,7 +174,41 @@ def test(args, model, labeled_num, device, test_loader, epoch, tf_writer, temp_s
     tf_writer.add_scalar('nmi/unseen', unseen_nmi, epoch)
     tf_writer.add_scalar('uncert/test', mean_uncert, epoch)
     tf_writer.add_scalar('calibration/ece', ece, epoch)
+
+    # Log energy statistics if available
+    if energy_detector and energy_detector.is_active and len(energies) > 0:
+        tf_writer.add_scalar('energy/test_mean', np.mean(energies), epoch)
+        # Separate energy for seen vs unseen classes
+        seen_energy = energies[seen_mask]
+        unseen_energy = energies[unseen_mask]
+        tf_writer.add_scalar('energy/seen_mean', np.mean(seen_energy), epoch)
+        tf_writer.add_scalar('energy/unseen_mean', np.mean(unseen_energy), epoch)
+
     return mean_uncert
+
+
+def get_pseudo_labels(model, unlabel_loader, device, temp_scaler=None):
+    """
+    Generate pseudo-labels for unlabeled data.
+    Returns array of predicted class labels.
+    """
+    model.eval()
+    if temp_scaler is not None:
+        temp_scaler.eval()
+
+    pseudo_labels = []
+    with torch.no_grad():
+        for batch_idx, ((x, _), _) in enumerate(unlabel_loader):
+            x = x.to(device)
+            output, _ = model(x)
+            if temp_scaler is not None:
+                prob = temp_scaler(output)
+            else:
+                prob = F.softmax(output, dim=1)
+            _, pred = prob.max(1)
+            pseudo_labels.extend(pred.cpu().numpy().tolist())
+
+    return np.array(pseudo_labels)
 
 
 def main():
@@ -166,10 +224,8 @@ def main():
     parser.add_argument('-b', '--batch-size', default=512, type=int,
                     metavar='N',
                     help='mini-batch size')
-    parser.add_argument('--use-temp-scaling', action='store_true',
-                    help='Use temperature scaling for calibration')
-    parser.add_argument('--use-class-balance', action='store_true',
-                    help='Use class-balanced sampling for unlabeled data')
+    parser.add_argument('--use-enhancements', action='store_true',
+                    help='Enable all 4 enhancements in last 10%% of training')
     parser.add_argument('--tau-0', default=0.95, type=float,
                     help='Initial confidence threshold')
     parser.add_argument('--tau-alpha', default=0.1, type=float,
@@ -177,8 +233,19 @@ def main():
     parser.add_argument('--tau-T', default=50, type=int,
                     help='Threshold decay constant')
     args = parser.parse_args()
+
+    # Check for GPU: CUDA (NVIDIA) or MPS (Apple Silicon)
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        print("Using CUDA GPU")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+        print("Using Apple Silicon GPU (MPS)")
+    else:
+        device = torch.device("cpu")
+        print("Using CPU")
+
     args.cuda = torch.cuda.is_available()
-    device = torch.device("cuda" if args.cuda else "cpu")
 
     args.savedir = os.path.join(args.exp_root, args.name)
     if not os.path.exists(args.savedir):
@@ -222,30 +289,56 @@ def main():
         if 'linear' not in name and 'layer4' not in name:
             param.requires_grad = False
 
-    # Initialize temperature scaling if enabled
+    # Initialize EnhancementManager if enhancements are enabled
+    enhancement_manager = None
     temp_scaler = None
-    if args.use_temp_scaling:
-        temp_scaler = TemperatureScaling(init_temp=1.0)
-        temp_scaler = temp_scaler.to(device)
-        print('Temperature scaling enabled')
+    energy_detector = None
+    if args.use_enhancements:
+        enhancement_manager = EnhancementManager(total_epochs=args.epochs, activation_percentage=0.9)
+    else:
+        print("=" * 80)
+        print("RUNNING BASELINE (NO ENHANCEMENTS)")
+        print("=" * 80)
 
     # Set the optimizer
-    if temp_scaler is not None:
-        # Include temperature parameter in optimization
-        optimizer = optim.SGD(
-            list(model.parameters()) + list(temp_scaler.parameters()),
-            lr=1e-1, weight_decay=5e-4, momentum=0.9
-        )
-    else:
-        optimizer = optim.SGD(model.parameters(), lr=1e-1, weight_decay=5e-4, momentum=0.9)
-
+    optimizer = optim.SGD(model.parameters(), lr=1e-1, weight_decay=5e-4, momentum=0.9)
     scheduler = optim.lr_scheduler.MultiStepLR(optimizer, milestones=args.milestones, gamma=0.1)
 
     tf_writer = SummaryWriter(log_dir=args.savedir)
 
     for epoch in range(args.epochs):
-        mean_uncert = test(args, model, args.labeled_num, device, test_loader, epoch, tf_writer, temp_scaler)
-        train(args, model, device, train_label_loader, train_unlabel_loader, optimizer, mean_uncert, epoch, tf_writer, temp_scaler)
+        mean_uncert = test(args, model, args.labeled_num, device, test_loader, epoch, tf_writer, temp_scaler, energy_detector)
+
+        # Check and activate enhancements
+        if enhancement_manager:
+            activated = enhancement_manager.check_and_activate(
+                epoch,
+                model=model,
+                unlabel_loader=train_unlabel_loader,
+                device=device
+            )
+
+            # Update temp_scaler if it was activated
+            if 'temperature_scaling' in activated:
+                temp_scaler = activated['temperature_scaling']
+
+            # Update energy_detector if it was activated
+            if 'energy_detection' in activated:
+                energy_detector = enhancement_manager.energy_detection
+
+            # Update unlabel_loader if class balancing was activated
+            if 'class_balancing' in activated:
+                balanced_sampler = activated['class_balancing']
+                train_unlabel_loader = torch.utils.data.DataLoader(
+                    train_unlabel_set,
+                    batch_size=args.batch_size - labeled_batch_size,
+                    sampler=balanced_sampler,
+                    num_workers=2,
+                    drop_last=True
+                )
+
+        train(args, model, device, train_label_loader, train_unlabel_loader, optimizer, mean_uncert, epoch, tf_writer,
+              enhancement_manager, temp_scaler, energy_detector)
         scheduler.step()
 
 
