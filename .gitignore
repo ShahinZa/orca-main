@@ -22,9 +22,12 @@ wheels/
 .installed.cfg
 *.egg
 
-# PyTorch checkpoints (keep pretrained/)
+# PyTorch checkpoints
 *.pth
 *.pkl
+
+# Pretrained models (keep in repo for reproducibility)
+!pretrained/*.pth.tar
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -47,15 +50,19 @@ venv.bak/
 .DS_Store
 .claude/
 
-# Results and logs (researchers may want to exclude)
-# results/
-*.log
+# Results and experiments
+results/
 temp/
+*.log
+training_log_*.txt
 
 # TensorBoard
 events.out.tfevents.*
 
-# Dataset cache
+# Dataset downloads (users should download themselves)
+datasets/cifar-10-batches-py/
+datasets/cifar-10-python.tar.gz
+datasets/cifar-100-python/
 data/cifar-10-batches-py/
 data/cifar-100-python/
 data/ILSVRC/
@@ -64,3 +71,20 @@ data/ILSVRC/
 *.tmp
 *.bak
 *.backup
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Paper build artifacts
+Paper/*.aux
+Paper/*.log
+Paper/*.out
+Paper/*.bbl
+Paper/*.blg
+Paper/*.synctex.gz
+Paper/*.fdb_latexmk
+Paper/*.fls
+Paper/*.pdf
+!Paper/main.tex
