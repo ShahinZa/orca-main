@@ -26,8 +26,8 @@ wheels/
 *.pth
 *.pkl
 
-# Pretrained models (keep in repo for reproducibility)
-!pretrained/*.pth.tar
+# Pretrained models (users should download separately - see README)
+pretrained/*.pth.tar
 
 # Jupyter Notebook
 .ipynb_checkpoints

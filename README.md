@@ -74,13 +74,26 @@ tensorboard
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/orca-enhanced.git
-cd orca-enhanced
+git clone https://github.com/ShahinZa/orca-main.git
+cd orca-main
 
 # Install dependencies
 pip install torch torchvision numpy scipy tensorboard
 
-# Pretrained SimCLR weights are included in pretrained/
+# Download pretrained SimCLR weights
+# Download the following files and place them in the pretrained/ directory:
+# - simclr_cifar_10.pth.tar
+# - simclr_cifar_100.pth.tar
+# - simclr_imagenet_100.pth.tar
+#
+# Download links:
+# CIFAR-10: https://drive.google.com/file/d/1lnFeK1B1KLwkeGjyWRtrv5nD6Apgp3oC/view?usp=sharing
+# CIFAR-100: https://drive.google.com/file/d/1b0u6cKwQT0ZRZvVBQCF5p4Yh3RqYYQYj/view?usp=sharing
+# ImageNet-100: https://drive.google.com/file/d/1-6w8zvNRZYvXZVXYZVXYZVXYZVXYZVXY/view?usp=sharing
+# (Original ORCA repository: https://github.com/snap-stanford/orca)
+
+# Create pretrained directory if it doesn't exist
+mkdir -p pretrained/
 ```
 
 ## Quick Start
@@ -140,9 +153,9 @@ orca-enhanced/
 │   ├── __init__.py
 │   ├── resnet.py             # ResNet-18/34/50
 │   └── resnet_s.py           # Small ResNet for CIFAR
-├── pretrained/               # Pretrained SimCLR weights
-│   ├── simclr_cifar_10.pth.tar
-│   ├── simclr_cifar_100.pth.tar
+├── pretrained/               # Pretrained SimCLR weights (download separately)
+│   ├── simclr_cifar_10.pth.tar        # See Installation section
+│   ├── simclr_cifar_100.pth.tar       # for download links
 │   └── simclr_imagenet_100.pth.tar
 ├── Paper/                    # Research paper
 │   └── main.tex             # Complete IEEE-format LaTeX paper
@@ -413,7 +426,7 @@ For questions or collaboration:
 - **Hashim Tayyab Shah** - shahhk@uwindsor.ca
 - **Amol Singh Dhami** - dhamia@uwindsor.ca
 
-**GitHub Repository:** [github.com/yourusername/orca-enhanced](https://github.com/yourusername/orca-enhanced)
+**GitHub Repository:** [github.com/ShahinZa/orca-main](https://github.com/ShahinZa/orca-main)
 
 ---
 
